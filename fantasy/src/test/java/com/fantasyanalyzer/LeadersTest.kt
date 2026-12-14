@@ -41,5 +41,12 @@ class LeadersTest {
         assertEquals(3, recent.games)
         assertEquals(200.0, recent.stats.getValue(42), 1e-9)
         assertNull(leaders[0].recentOnly()) // no weekly stats sent for him
+
+        // This week (10) on its own.
+        val week = chase.thisWeekOnly()!!
+        assertEquals(9.0, week.points, 1e-9)
+        assertEquals(1, week.games)
+        assertEquals(10.0, week.stats.getValue(42), 1e-9)
+        assertNull(leaders[0].thisWeekOnly()) // hasn't played this week
     }
 }

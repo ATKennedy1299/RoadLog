@@ -42,23 +42,51 @@ private class StatColumn(val label: String, val decimals: Boolean = false, val v
 
 private fun stat(label: String, id: Int) = StatColumn(label) { it.stats[id] ?: 0.0 }
 
-private val COMMON = listOf(
+/** [num] / [den] from the stat line, times [scale]; a dash when there's nothing to divide by. */
+private fun ratio(label: String, num: Int, den: Int, scale: Double = 1.0) = StatColumn(label, decimals = true) {
+    val d = it.stats[den] ?: 0.0
+    if (d > 0) scale * (it.stats[num] ?: 0.0) / d else null
+}
+
+private val GP = StatColumn("GP") { it.games?.toDouble() }
+
+/** Fantasy view: points, how often they score, and how the fantasy world values them. */
+private val FANTASY = listOf(
     StatColumn("FPTS", decimals = true) { it.points },
     StatColumn("AVG", decimals = true) { it.average },
-    StatColumn("GP") { it.games?.toDouble() },
+    GP,
+    StatColumn("ROST%") { it.player.percentOwned },
+    StatColumn("START%") { it.player.percentStarted },
 )
 
-// ESPN stat ids: 3 pass yds, 4 pass TD, 20 INT, 23 carries, 24 rush yds, 25 rush TD, 58 targets,
-// 53 receptions, 42 rec yds, 43 rec TD, 83/84 FG made/attempted, 74 FG 50+, 86 PAT made,
-// 99 sacks, 95 INT, 96 fumbles recovered, 105 D/ST TDs, 120 points allowed.
-private val POSITION_COLUMNS = mapOf(
-    "QB" to listOf(stat("PYDS", 3), stat("PTD", 4), stat("INT", 20), stat("RYDS", 24), stat("RTD", 25)),
-    "RB" to listOf(stat("CAR", 23), stat("RYDS", 24), stat("RTD", 25), stat("REC", 53), stat("RECYDS", 42), stat("RECTD", 43)),
-    "WR" to listOf(stat("TGT", 58), stat("REC", 53), stat("YDS", 42), stat("TD", 43), stat("RYDS", 24)),
-    "TE" to listOf(stat("TGT", 58), stat("REC", 53), stat("YDS", 42), stat("TD", 43)),
-    "K" to listOf(stat("FGM", 83), stat("FGA", 84), stat("50+", 74), stat("XPM", 86)),
-    "D/ST" to listOf(stat("SACK", 99), stat("INT", 95), stat("FR", 96), stat("TD", 105), stat("PA", 120)),
-)
+// ESPN stat ids (checked against ESPN's player data): 0 pass att, 1 completions, 3 pass yds, 4 pass TD,
+// 20 INT, 64 times sacked, 23 carries, 24 rush yds, 25 rush TD, 58 targets, 53 receptions, 42 rec yds,
+// 43 rec TD, 72 fumbles lost, 83/84 FG made/att, 80 FG 0-39, 77 FG 40-49, 74 FG 50+, 86/87 PAT made/att,
+// 99 sacks, 95 INT, 96 fumble recoveries, 106 forced fumbles, 97 blocked kicks, 105 D/ST TDs,
+// 120 points allowed, 127 yards allowed.
+private fun statColumns(position: String, shares: Shares): List<StatColumn> {
+    val tgtShare = StatColumn("TGT%") { shares.targets[it.player.id] }
+    val carShare = StatColumn("CAR%") { shares.carries[it.player.id] }
+    val receiving = listOf(stat("TGT", 58), stat("REC", 53), ratio("CATCH%", 53, 58, 100.0), stat("YDS", 42),
+        ratio("Y/R", 42, 53), stat("TD", 43), tgtShare)
+    return listOf(GP) + when (position) {
+        "QB" -> listOf(stat("CMP", 1), stat("ATT", 0), ratio("CMP%", 1, 0, 100.0), stat("PYDS", 3), ratio("Y/A", 3, 0),
+            stat("PTD", 4), stat("INT", 20), stat("SACKED", 64), stat("CAR", 23), stat("RYDS", 24), stat("RTD", 25),
+            stat("FUML", 72))
+        "RB" -> listOf(stat("CAR", 23), stat("RYDS", 24), ratio("YPC", 24, 23), stat("RTD", 25), carShare,
+            stat("TGT", 58), stat("REC", 53), stat("RECYDS", 42), stat("RECTD", 43), tgtShare, stat("FUML", 72))
+        "WR" -> receiving + listOf(stat("CAR", 23), stat("RYDS", 24), stat("FUML", 72))
+        "TE" -> receiving + listOf(stat("FUML", 72))
+        "K" -> listOf(stat("FGM", 83), stat("FGA", 84), ratio("FG%", 83, 84, 100.0), stat("0-39", 80), stat("40-49", 77),
+            stat("50+", 74), stat("XPM", 86), stat("XPA", 87))
+        "D/ST" -> listOf(stat("SACK", 99), stat("INT", 95), stat("FR", 96), stat("FF", 106), stat("TD", 105), stat("BLK", 97),
+            stat("PA", 120), stat("YA", 127))
+        else -> emptyList()
+    }
+}
+
+/** What a stats table sorts by first: the position's headline number. */
+private val STAT_DEFAULT = mapOf("QB" to "PYDS", "RB" to "RYDS", "WR" to "YDS", "TE" to "YDS", "K" to "FGM", "D/ST" to "SACK")
 
 /**
  * Each player's share of his NFL team's targets and carries, in percent, among
@@ -92,7 +120,8 @@ internal fun LeadersScreen(d: Dashboard, myTeam: Int?, actions: LeadersActions) 
     var position by rememberSaveable { mutableStateOf(ALL) }
     var sortBy by rememberSaveable { mutableStateOf("FPTS") }
     var ascending by rememberSaveable { mutableStateOf(false) }
-    var recentOnly by rememberSaveable { mutableStateOf(false) }
+    var thisWeek by rememberSaveable { mutableStateOf(false) }
+    var statsView by rememberSaveable { mutableStateOf(false) }
     // -1 everyone, 0 free agents, otherwise a league team id.
     var owner by rememberSaveable { mutableIntStateOf(-1) }
     val open = LocalOpenPlayer.current
@@ -107,31 +136,44 @@ internal fun LeadersScreen(d: Dashboard, myTeam: Int?, actions: LeadersActions) 
             else -> d.league.teamName(id)
         }
     }
+    fun columns(pos: String, shares: Shares) = if (statsView) statColumns(pos, shares) else FANTASY
+    // Keep the sort when the new view has that column; otherwise its natural default.
+    fun resetSort(pos: String, stats: Boolean) {
+        val labels = if (stats) statColumns(pos, Shares()).map { it.label } else FANTASY.map { it.label }
+        if (sortBy !in labels) {
+            sortBy = if (stats) STAT_DEFAULT[pos] ?: labels.first() else "FPTS"
+            ascending = false
+        }
+    }
 
     Column(Modifier.padding(top = 12.dp)) {
+        // Fantasy / Stats, then Cumulative / This week.
+        Row(Modifier.padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FilterChip(selected = !statsView, onClick = { statsView = false; resetSort(position, false) }, label = { Text("Fantasy") })
+            FilterChip(selected = statsView, onClick = {
+                statsView = true
+                // Stat lines differ by position, so the stats view has no All.
+                if (position == ALL) position = "QB"
+                resetSort(position, true)
+            }, label = { Text("Stats") })
+            Text("·", Modifier.align(Alignment.CenterVertically), color = muted)
+            FilterChip(selected = !thisWeek, onClick = { thisWeek = false }, label = { Text("Cumulative") })
+            FilterChip(selected = thisWeek, onClick = { thisWeek = true }, label = { Text("This week") })
+        }
         Row(
-            Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 8.dp),
+            Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            (listOf(ALL) + Leader.POSITION_SLOTS.keys).forEach { p ->
+            ((if (statsView) emptyList() else listOf(ALL)) + Leader.POSITION_SLOTS.keys).forEach { p ->
                 FilterChip(
                     selected = position == p,
-                    onClick = {
-                        position = p
-                        // Keep the sort if the new position has that column; otherwise back to points.
-                        if (columnsFor(p, Shares()).none { it.label == sortBy }) { sortBy = "FPTS"; ascending = false }
-                    },
+                    onClick = { position = p; resetSort(p, statsView) },
                     label = { Text(p) },
                 )
             }
         }
-
-        Row(Modifier.padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            FilterChip(selected = !recentOnly, onClick = { recentOnly = false }, label = { Text("Season") })
-            FilterChip(selected = recentOnly, onClick = { recentOnly = true }, label = { Text("Last ${Leader.RECENT_WEEKS}") })
-            Picker("Owner", ownerNames, ownerIds.indexOf(owner).coerceAtLeast(0), { owner = ownerIds[it] }, Modifier.weight(1f))
-        }
+        Picker("Owner", ownerNames, ownerIds.indexOf(owner).coerceAtLeast(0), { owner = ownerIds[it] },
+            Modifier.fillMaxWidth().padding(bottom = 8.dp))
 
         when {
             state.loading || (state.byPosition.isEmpty() && state.error == null) -> Row(
@@ -139,14 +181,13 @@ internal fun LeadersScreen(d: Dashboard, myTeam: Int?, actions: LeadersActions) 
             ) { CircularProgressIndicator() }
             state.error != null -> Text(state.error, Modifier.padding(vertical = 16.dp), color = muted)
             else -> {
-                val shares = remember(state, recentOnly) {
-                    Shares.of(state.byPosition.values.flatten().mapNotNull { if (recentOnly) it.recentOnly() else it })
-                }
-                val columns = columnsFor(position, shares)
-                val sortColumn = columns.firstOrNull { it.label == sortBy } ?: columns.first()
-                val rows = remember(state, position, sortBy, ascending, recentOnly, owner) {
+                fun window(l: Leader) = if (thisWeek) l.thisWeekOnly() else l
+                val shares = remember(state, thisWeek) { Shares.of(state.byPosition.values.flatten().mapNotNull { window(it) }) }
+                val cols = columns(position, shares)
+                val sortColumn = cols.firstOrNull { it.label == sortBy } ?: cols.first()
+                val rows = remember(state, position, sortBy, ascending, thisWeek, owner, statsView) {
                     val pool = (if (position == ALL) state.byPosition.values.flatten() else state.byPosition[position].orEmpty())
-                        .mapNotNull { if (recentOnly) it.recentOnly() else it }
+                        .mapNotNull { window(it) }
                         .filter {
                             when (owner) {
                                 -1 -> true
@@ -158,36 +199,26 @@ internal fun LeadersScreen(d: Dashboard, myTeam: Int?, actions: LeadersActions) 
                     val sorted = known.sortedBy { sortColumn.value(it)!! }
                     (if (ascending) sorted else sorted.reversed()) + unknown
                 }
-                LeadersTable(d, rows, columns, sortColumn.label, ascending, showPosition = position == ALL, myTeam = myTeam,
+                LeadersTable(d, rows, cols, sortColumn.label, ascending, showPosition = position == ALL, myTeam = myTeam,
                     onSort = { label ->
                         if (label == sortBy) ascending = !ascending else { sortBy = label; ascending = false }
                     },
                     onOpen = { open(it.player) },
                 )
                 if (rows.isEmpty()) {
-                    Text("Nobody here matches.", Modifier.padding(vertical = 12.dp), color = muted)
+                    Text(if (thisWeek) "Nobody here has played yet this week." else "Nobody here matches.",
+                        Modifier.padding(vertical = 12.dp), color = muted)
                 }
                 Text(
-                    (if (recentOnly) "Each player's last ${Leader.RECENT_WEEKS} games" else "Season totals") +
-                        " from ESPN, among the season's top 50 at each position. TGT% / CAR%: share of his NFL team's" +
-                        " targets / carries among those players. Tap a column to sort; tap again to flip.",
+                    (if (thisWeek) "This week so far (refreshed every half hour)" else "Season totals") +
+                        " from ESPN, among the season's top 50 at each position." +
+                        (if (statsView) " TGT% / CAR%: share of his NFL team's targets / carries among those players." else "") +
+                        " Tap a column to sort; tap again to flip.",
                     Modifier.padding(top = 8.dp), style = MaterialTheme.typography.labelSmall, color = muted,
                 )
             }
         }
     }
-}
-
-private fun columnsFor(position: String, shares: Shares): List<StatColumn> {
-    val tgt = StatColumn("TGT%") { shares.targets[it.player.id] }
-    val car = StatColumn("CAR%") { shares.carries[it.player.id] }
-    // Right after the basics, so they're on screen without scrolling sideways.
-    val shares = when (position) {
-        "RB", ALL -> listOf(tgt, car)
-        "WR", "TE" -> listOf(tgt)
-        else -> emptyList()
-    }
-    return COMMON + shares + POSITION_COLUMNS[position].orEmpty()
 }
 
 @Composable

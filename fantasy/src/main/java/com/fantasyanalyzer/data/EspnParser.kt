@@ -312,11 +312,15 @@ object EspnParser {
             .distinctBy { it.optInt("scoringPeriodId") }
             .sortedByDescending { it.optInt("scoringPeriodId") }
             .take(Leader.RECENT_WEEKS)
-        val recent = recentEntries.takeIf { it.isNotEmpty() }?.let { entries ->
+        fun sum(entries: List<JSONObject>): Leader.Recent? = entries.takeIf { it.isNotEmpty() }?.let { es ->
             val sums = mutableMapOf<Int, Double>()
-            entries.forEach { en -> numbers(en.optJSONObject("stats")).forEach { (k, v) -> sums[k] = (sums[k] ?: 0.0) + v } }
-            Leader.Recent(entries.sumOf { it.optDouble("appliedTotal", 0.0).orZero() }, entries.size, sums)
+            es.forEach { en -> numbers(en.optJSONObject("stats")).forEach { (k, v) -> sums[k] = (sums[k] ?: 0.0) + v } }
+            Leader.Recent(es.sumOf { it.optDouble("appliedTotal", 0.0).orZero() }, es.size, sums)
         }
+        val recent = sum(recentEntries)
+        val thisWeek = sum(
+            weekly(stats, year).filter { it.optInt("statSourceId", -1) == ACTUAL && it.optInt("scoringPeriodId") == week }.take(1),
+        )
         Leader(
             player = parsePlayer(e, week, proTeams, ratings, season),
             points = points,
@@ -324,6 +328,7 @@ object EspnParser {
             stats = totals,
             fantasyTeamId = e.optInt("onTeamId", 0).takeIf { it > 0 },
             recent = recent,
+            thisWeek = thisWeek,
         )
     }.sortedByDescending { it.points }
 

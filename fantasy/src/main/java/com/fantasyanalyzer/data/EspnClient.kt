@@ -118,17 +118,17 @@ class EspnClient(
 
     /**
      * The season's top fantasy scorers who can fill [slotId], rostered or not,
-     * with their season totals. Refreshed every few hours.
+     * with their season totals and this week's stats. Refreshed every half hour (this week can be live).
      */
-    fun leaders(week: Int, slotId: Int, limit: Int = 50): JSONObject = cached("leaders3-$week-$slotId", reuseFor = SIX_HOURS) {
-        // Season totals, plus his latest games' actuals for the "Last 3" view.
+    fun leaders(week: Int, slotId: Int, limit: Int = 50): JSONObject = cached("leaders4-$week-$slotId", reuseFor = THIRTY_MINUTES) {
+        // Season totals, plus his latest games' actuals: this week (if played) and the few before it.
         get(
             listOf("view" to "kona_player_info", "scoringPeriodId" to week.toString()),
             filter = """{"players":{"filterSlotIds":{"value":[$slotId]},"limit":$limit,"offset":0,""" +
                 """"sortAppliedStatTotal":{"sortAsc":false,"sortPriority":1,"value":"00$year"},""" +
                 """"sortPercOwned":{"sortPriority":2,"sortAsc":false},""" +
                 // "value" is how many of the latest weeks' actuals ESPN sends; naming weeks doesn't add more.
-                """"filterStatsForTopScoringPeriodIds":{"value":${Leader.RECENT_WEEKS},"additionalValue":["00$year"]}}}""",
+                """"filterStatsForTopScoringPeriodIds":{"value":${Leader.RECENT_WEEKS + 1},"additionalValue":["00$year"]}}}""",
         )
     }
 
