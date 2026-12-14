@@ -13,8 +13,6 @@ data class Leader(
     val fantasyTeamId: Int?,
     /** The same, summed over his last few games (see [Leader.RECENT_WEEKS]); null when he hasn't played. */
     val recent: Recent? = null,
-    /** The same for the current week (in progress or done); null before he's played. */
-    val thisWeek: Recent? = null,
 ) {
     data class Recent(val points: Double, val games: Int, val stats: Map<Int, Double>)
 
@@ -22,9 +20,6 @@ data class Leader(
 
     /** This leader as of the last few weeks only, for the "Last 3" view; null if he didn't play then. */
     fun recentOnly(): Leader? = recent?.let { r -> copy(points = r.points, games = r.games, stats = r.stats) }
-
-    /** This leader as of the current week only; null if he hasn't played this week. */
-    fun thisWeekOnly(): Leader? = thisWeek?.let { r -> copy(points = r.points, games = r.games, stats = r.stats) }
 
     companion object {
         /** Positions with a leaders table, and the lineup slot ESPN filters each by. */

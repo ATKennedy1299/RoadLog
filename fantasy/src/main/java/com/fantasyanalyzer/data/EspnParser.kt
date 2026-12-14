@@ -318,9 +318,6 @@ object EspnParser {
             Leader.Recent(es.sumOf { it.optDouble("appliedTotal", 0.0).orZero() }, es.size, sums)
         }
         val recent = sum(recentEntries)
-        val thisWeek = sum(
-            weekly(stats, year).filter { it.optInt("statSourceId", -1) == ACTUAL && it.optInt("scoringPeriodId") == week }.take(1),
-        )
         Leader(
             player = parsePlayer(e, week, proTeams, ratings, season),
             points = points,
@@ -328,7 +325,26 @@ object EspnParser {
             stats = totals,
             fantasyTeamId = e.optInt("onTeamId", 0).takeIf { it > 0 },
             recent = recent,
-            thisWeek = thisWeek,
+        )
+    }.sortedByDescending { it.points }
+
+    /** A one-week leaders response: each player's points and stat line for [week], best first. */
+    fun parseWeekLeaders(
+        raw: JSONObject,
+        week: Int,
+        proTeams: Map<Int, ProTeam>,
+        ratings: PositionRatings = emptyMap(),
+        season: Int? = null,
+    ): List<Leader> = raw.optJSONArray("players").objects().mapNotNull { e ->
+        val stats = weekly(e.optJSONObject("player")?.optJSONArray("stats").objects(), season)
+        val line = stats.firstOrNull { it.optInt("statSourceId", -1) == ACTUAL && it.optInt("scoringPeriodId") == week }
+            ?: return@mapNotNull null
+        Leader(
+            player = parsePlayer(e, week, proTeams, ratings, season),
+            points = line.optDouble("appliedTotal", 0.0).orZero(),
+            games = 1,
+            stats = numbers(line.optJSONObject("stats")),
+            fantasyTeamId = e.optInt("onTeamId", 0).takeIf { it > 0 },
         )
     }.sortedByDescending { it.points }
 

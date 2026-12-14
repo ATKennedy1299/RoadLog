@@ -38,6 +38,7 @@ private fun App(vm: LeagueViewModel = viewModel()) {
     val txState by vm.txState.collectAsStateWithLifecycle()
     val pending by vm.pending.collectAsStateWithLifecycle()
     val leaders by vm.leaders.collectAsStateWithLifecycle()
+    val weekLeaders by vm.weekLeaders.collectAsStateWithLifecycle()
     var screen by rememberSaveable { mutableStateOf(Screen.Dashboard) }
     // Edits on the setup screen, kept while the user detours through the ESPN sign-in.
     var draft by remember(settings) { mutableStateOf(settings) }
@@ -65,7 +66,7 @@ private fun App(vm: LeagueViewModel = viewModel()) {
                 onDismiss = vm::clearTxState,
                 onRequestPending = { vm.requestPending(it) },
             ),
-            leadersActions = LeadersActions(leaders, vm::requestLeaders),
+            leadersActions = LeadersActions(leaders, vm::requestLeaders, weekLeaders, vm::requestWeekLeaders),
         )
         Screen.Settings -> SettingsScreen(
             draft = draft,

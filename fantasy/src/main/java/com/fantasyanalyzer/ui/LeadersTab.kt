@@ -35,7 +35,13 @@ import com.fantasyanalyzer.data.Leader
 import com.fantasyanalyzer.data.LeadersState
 
 /** What the Leaders tab shows and how it asks for data. */
-data class LeadersActions(val state: LeadersState, val onRequest: () -> Unit)
+data class LeadersActions(
+    val state: LeadersState,
+    val onRequest: () -> Unit,
+    /** NFL week -> that week's top scorers. */
+    val weeks: Map<Int, LeadersState> = emptyMap(),
+    val onRequestWeek: (Int) -> Unit = {},
+)
 
 /** One sortable stat column. [value] null sorts last and shows a dash. */
 private class StatColumn(val label: String, val decimals: Boolean = false, val value: (Leader) -> Double?)
@@ -115,12 +121,16 @@ private val CELL = 56.dp
 @Composable
 internal fun LeadersScreen(d: Dashboard, myTeam: Int?, actions: LeadersActions) {
     LaunchedEffect(Unit) { actions.onRequest() }
-    val state = actions.state
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     var position by rememberSaveable { mutableStateOf(ALL) }
     var sortBy by rememberSaveable { mutableStateOf("FPTS") }
     var ascending by rememberSaveable { mutableStateOf(false) }
-    var thisWeek by rememberSaveable { mutableStateOf(false) }
+    var weekly by rememberSaveable { mutableStateOf(false) }
+    val lastWeek = d.league.currentScoringPeriod.coerceAtLeast(1)
+    var week by rememberSaveable(lastWeek) { mutableIntStateOf(lastWeek) }
+    if (weekly) LaunchedEffect(week) { actions.onRequestWeek(week) }
+    // Weekly: that week's real top scorers; Cumulative: the season's.
+    val state = if (weekly) actions.weeks[week] ?: LeadersState(loading = true) else actions.state
     var statsView by rememberSaveable { mutableStateOf(false) }
     // -1 everyone, 0 free agents, otherwise a league team id.
     var owner by rememberSaveable { mutableIntStateOf(-1) }
@@ -157,8 +167,13 @@ internal fun LeadersScreen(d: Dashboard, myTeam: Int?, actions: LeadersActions) 
                 resetSort(position, true)
             }, label = { Text("Stats") })
             Text("·", Modifier.align(Alignment.CenterVertically), color = muted)
-            FilterChip(selected = !thisWeek, onClick = { thisWeek = false }, label = { Text("Cumulative") })
-            FilterChip(selected = thisWeek, onClick = { thisWeek = true }, label = { Text("This week") })
+            FilterChip(selected = !weekly, onClick = { weekly = false }, label = { Text("Cumulative") })
+            FilterChip(selected = weekly, onClick = { weekly = true }, label = { Text("Weekly") })
+        }
+        if (weekly) {
+            Panel(Modifier.padding(bottom = 6.dp)) {
+                WeekBar(week, (1..lastWeek).toList(), if (week == lastWeek) WeekBadge.LIVE else WeekBadge.PAST) { week = it }
+            }
         }
         Row(
             Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 6.dp),
@@ -181,13 +196,11 @@ internal fun LeadersScreen(d: Dashboard, myTeam: Int?, actions: LeadersActions) 
             ) { CircularProgressIndicator() }
             state.error != null -> Text(state.error, Modifier.padding(vertical = 16.dp), color = muted)
             else -> {
-                fun window(l: Leader) = if (thisWeek) l.thisWeekOnly() else l
-                val shares = remember(state, thisWeek) { Shares.of(state.byPosition.values.flatten().mapNotNull { window(it) }) }
+                val shares = remember(state) { Shares.of(state.byPosition.values.flatten()) }
                 val cols = columns(position, shares)
                 val sortColumn = cols.firstOrNull { it.label == sortBy } ?: cols.first()
-                val rows = remember(state, position, sortBy, ascending, thisWeek, owner, statsView) {
+                val rows = remember(state, position, sortBy, ascending, owner, statsView) {
                     val pool = (if (position == ALL) state.byPosition.values.flatten() else state.byPosition[position].orEmpty())
-                        .mapNotNull { window(it) }
                         .filter {
                             when (owner) {
                                 -1 -> true
@@ -206,12 +219,12 @@ internal fun LeadersScreen(d: Dashboard, myTeam: Int?, actions: LeadersActions) 
                     onOpen = { open(it.player) },
                 )
                 if (rows.isEmpty()) {
-                    Text(if (thisWeek) "Nobody here has played yet this week." else "Nobody here matches.",
+                    Text(if (weekly && week == lastWeek) "Nobody here has played yet this week." else "Nobody here matches.",
                         Modifier.padding(vertical = 12.dp), color = muted)
                 }
                 Text(
-                    (if (thisWeek) "This week so far (refreshed every half hour)" else "Season totals") +
-                        " from ESPN, among the season's top 50 at each position." +
+                    (if (weekly) "Week $week's top 50 scorers at each position" + (if (week == lastWeek) ", so far" else "")
+                    else "Season totals for the season's top 50 at each position") + " from ESPN." +
                         (if (statsView) " TGT% / CAR%: share of his NFL team's targets / carries among those players." else "") +
                         " Tap a column to sort; tap again to flip.",
                     Modifier.padding(top = 8.dp), style = MaterialTheme.typography.labelSmall, color = muted,

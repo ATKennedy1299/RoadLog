@@ -41,12 +41,27 @@ class LeadersTest {
         assertEquals(3, recent.games)
         assertEquals(200.0, recent.stats.getValue(42), 1e-9)
         assertNull(leaders[0].recentOnly()) // no weekly stats sent for him
+    }
 
-        // This week (10) on its own.
-        val week = chase.thisWeekOnly()!!
-        assertEquals(9.0, week.points, 1e-9)
-        assertEquals(1, week.games)
-        assertEquals(10.0, week.stats.getValue(42), 1e-9)
-        assertNull(leaders[0].thisWeekOnly()) // hasn't played this week
+    @Test
+    fun parsesOneWeeksLeaders() {
+        // Shape of ESPN's one-week response: that week's actual and projection per player.
+        val raw = JSONObject(
+            """{"players": [
+              {"id": 7, "onTeamId": 2, "player": {"id": 7, "fullName": "Christian McCaffrey", "defaultPositionId": 2, "stats": [
+                {"seasonId": 2026, "scoringPeriodId": 10, "statSplitTypeId": 1, "statSourceId": 0, "appliedTotal": 46.3,
+                 "stats": {"23": 22, "24": 140, "25": 2}},
+                {"seasonId": 2026, "scoringPeriodId": 10, "statSplitTypeId": 1, "statSourceId": 1, "appliedTotal": 21.0}]}},
+              {"id": 8, "player": {"id": 8, "fullName": "George Pickens", "defaultPositionId": 3, "stats": [
+                {"seasonId": 2026, "scoringPeriodId": 10, "statSplitTypeId": 1, "statSourceId": 0, "appliedTotal": 43.5, "stats": {"42": 180}}]}},
+              {"id": 9, "player": {"id": 9, "fullName": "On Bye", "defaultPositionId": 3, "stats": []}}]}"""
+        )
+        val week = EspnParser.parseWeekLeaders(raw, 10, emptyMap(), season = 2026)
+        assertEquals(listOf("Christian McCaffrey", "George Pickens"), week.map { it.player.name })
+        assertEquals(46.3, week[0].points, 1e-9) // the actual, not the projection
+        assertEquals(140.0, week[0].stats.getValue(24), 1e-9)
+        assertEquals(1, week[0].games)
+        assertEquals(2, week[0].fantasyTeamId)
+        assertNull(week[1].fantasyTeamId)
     }
 }

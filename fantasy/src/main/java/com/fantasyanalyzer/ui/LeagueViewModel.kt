@@ -309,6 +309,43 @@ class LeagueViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private val _weekLeaders = MutableStateFlow<Map<Int, LeadersState>>(emptyMap())
+    /** NFL week -> that week's top scorers by position, loaded as weeks are picked on the Leaders tab. */
+    val weekLeaders: StateFlow<Map<Int, LeadersState>> = _weekLeaders.asStateFlow()
+
+    /** Loads [week]'s top scorers at every position (once per session; ESPN's copy is reused). */
+    fun requestWeekLeaders(week: Int) {
+        val s = _settings.value
+        val d = (_state.value as? UiState.Loaded)?.dashboard ?: return
+        val cur = _weekLeaders.value[week]
+        if (cur != null && (cur.loading || cur.byPosition.isNotEmpty())) return
+        if (s.useDemo) {
+            _weekLeaders.value = _weekLeaders.value + (week to LeadersState(error = "Weekly leaders need your ESPN league."))
+            return
+        }
+        _weekLeaders.value = _weekLeaders.value + (week to LeadersState(loading = true))
+        val net = client(s)
+        val finished = week < d.league.currentScoringPeriod
+        viewModelScope.launch {
+            val byPosition = withContext(Dispatchers.IO) {
+                Leader.POSITION_SLOTS.mapNotNull { (pos, slot) ->
+                    try {
+                        pos to EspnParser.parseWeekLeaders(net.weekLeaders(week, slot, finished), week, d.data.proTeams,
+                            d.data.ratings, s.year).filter { it.player.position == pos }
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        null
+                    }
+                }.toMap()
+            }
+            _weekLeaders.value = _weekLeaders.value + (week to LeadersState(
+                byPosition = byPosition,
+                error = if (byPosition.values.all { it.isEmpty() }) "No stats from ESPN for week $week yet." else null,
+            ))
+        }
+    }
+
     private val _liveMode = MutableStateFlow(false)
     val liveMode: StateFlow<Boolean> = _liveMode.asStateFlow()
 
@@ -577,6 +614,7 @@ class LeagueViewModel(app: Application) : AndroidViewModel(app) {
         if (next.leagueId != prev.leagueId || next.year != prev.year || next.useDemo != prev.useDemo) {
             _state.value = UiState.Loading("Loading…") // don't flash the old league
             _leaders.value = LeadersState()
+            _weekLeaders.value = emptyMap()
         }
         load()
     }
