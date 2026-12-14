@@ -2,6 +2,8 @@
 
 package com.fantasyanalyzer.ui
 
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.CircleShape
@@ -157,9 +159,7 @@ internal fun MyTeamScreen(
             state is WeekLineups.Unavailable -> Text(state.message, Modifier.padding(top = 16.dp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             rosters != null -> Text("No roster found for this team in week $week.", Modifier.padding(top = 16.dp))
-            else -> Row(Modifier.fillMaxWidth().padding(24.dp), horizontalArrangement = Arrangement.Center) {
-                CircularProgressIndicator()
-            }
+            else -> PlaceholderRows(10)
         }
         return
     }
@@ -224,6 +224,11 @@ internal fun MyTeamScreen(
         }
     }
 
+    val haptics = LocalHapticFeedback.current
+    LaunchedEffect(lineup.saveState) {
+        // Confirm a saved lineup with a firm tap.
+        if (lineup.saveState is SaveState.Saved) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+    }
     when (val st = lineup.saveState) {
         is SaveState.Saved -> Text("✓ ${st.message}", color = Good, fontWeight = FontWeight.SemiBold,
             modifier = Modifier.padding(vertical = 8.dp))

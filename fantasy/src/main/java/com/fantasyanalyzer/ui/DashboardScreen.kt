@@ -2,6 +2,9 @@
 
 package com.fantasyanalyzer.ui
 
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
+import androidx.compose.material3.pulltorefresh.PullToRefreshContainer
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Person
@@ -126,8 +129,9 @@ fun DashboardScreen(
     leadersActions: LeadersActions,
 ) {
     val dashboard = (state as? UiState.Loaded)?.dashboard
-    // Opens on Matchup.
-    var section by rememberSaveable { mutableStateOf(Section.MATCHUP) }
+    // Opens where you left off (Matchup the first time).
+    var sectionName by rememberSavedString("section", Section.MATCHUP.name)
+    val section = Section.entries.firstOrNull { it.name == sectionName } ?: Section.MATCHUP
 
     // Live mode: refresh the current week every minute while games are on (every 5 otherwise),
     // only while the app is on screen.
@@ -173,7 +177,6 @@ fun DashboardScreen(
                             )
                         }
                     }
-                    IconButton(onClick = onRefresh) { Icon(Icons.Default.Refresh, "Refresh") }
                     IconButton(onClick = onOpenSettings) { Icon(Icons.Default.Settings, "League setup") }
                 },
             )
@@ -184,7 +187,7 @@ fun DashboardScreen(
                     Section.entries.forEach { sec ->
                         NavigationBarItem(
                             selected = section == sec,
-                            onClick = { section = sec },
+                            onClick = { sectionName = sec.name },
                             icon = {
                                 Icon(
                                     when (sec) {
@@ -239,7 +242,8 @@ fun DashboardScreen(
                         Centered { Text("No completed games yet this season.") }
                     } else {
                         Tabs(section, state.dashboard, state.dashboard.myTeamId(settings), onSetMyTeam, weekLineups, onRequestWeek,
-                            lineupActions, playerWeeks, onRequestPlayer, waiverActions, leadersActions)
+                            lineupActions, playerWeeks, onRequestPlayer, waiverActions, leadersActions,
+                            refreshing = state.refreshing, onRefresh = onRefresh)
                     }
                 }
             }
@@ -269,9 +273,22 @@ private fun Tabs(
     onRequestPlayer: (Long) -> Unit,
     waiverActions: WaiverActions,
     leadersActions: LeadersActions,
+    refreshing: Boolean,
+    onRefresh: () -> Unit,
 ) {
-    var playersTab by rememberSaveable { mutableIntStateOf(0) }
-    var leagueTab by rememberSaveable { mutableIntStateOf(0) }
+    var playersTab by rememberSavedInt("players_tab", 0)
+    var leagueTab by rememberSavedInt("league_tab", 0)
+    val leadersUi = rememberLeadersUi(d.league.currentScoringPeriod.coerceAtLeast(1))
+    // Pull down anywhere to refresh.
+    val pull = rememberPullToRefreshState()
+    val stillRefreshing by rememberUpdatedState(refreshing)
+    if (pull.isRefreshing) LaunchedEffect(Unit) {
+        onRefresh()
+        // If the reload finished (or never started) before we saw it, don't leave the spinner up.
+        delay(1_500)
+        if (!stillRefreshing) pull.endRefresh()
+    }
+    LaunchedEffect(refreshing) { if (!refreshing) pull.endRefresh() }
     var sheetPlayer by remember { mutableStateOf<Player?>(null) }
     sheetPlayer?.let { p ->
         LaunchedEffect(p.id) { onRequestPlayer(p.id) }
@@ -301,6 +318,7 @@ private fun Tabs(
                 }
                 else -> {}
             }
+            Box(Modifier.fillMaxSize().nestedScroll(pull.nestedScrollConnection)) {
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp)) {
                 when (section) {
                     Section.MATCHUP -> item(key = "matchup") { MatchupTab(d, myTeam, weekLineups, onRequestWeek) }
@@ -309,7 +327,7 @@ private fun Tabs(
                     }
                     Section.PLAYERS -> when (playersTab) {
                         0 -> item(key = "waivers") { WaiversScreen(d, myTeam, onSetMyTeam, waiverActions) }
-                        else -> item(key = "leaders") { LeadersScreen(d, myTeam, leadersActions) }
+                        else -> leadersTab(d, myTeam, leadersActions, leadersUi)
                     }
                     Section.LEAGUE -> when (LEAGUE_TABS[leagueTab]) {
                         "Standings" -> standingsTab(d)
@@ -322,6 +340,8 @@ private fun Tabs(
                         else -> recordsTab(d)
                     }
                 }
+            }
+            PullToRefreshContainer(pull, Modifier.align(Alignment.TopCenter))
             }
         }
     }
@@ -677,7 +697,7 @@ private fun LineupInspector(d: Dashboard) {
 private fun LazyListScope.scoringTab(d: Dashboard) {
     item {
         // 0 = weekly lines, 1 = cumulative lines, 2 = one week's scores as a ranked table, 3 = heat map.
-        var mode by rememberSaveable { mutableIntStateOf(0) }
+        var mode by rememberSavedInt("scoring_mode", 0)
         val cumulative = mode == 1
         // Running totals all climb together, so cumulative mode plots each team's
         // total minus the league's average total: the gaps are what matter.

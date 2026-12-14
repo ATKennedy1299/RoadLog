@@ -2,6 +2,8 @@
 
 package com.fantasyanalyzer.ui
 
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -151,7 +153,14 @@ private fun WeekMatchups(d: Dashboard, matchups: List<Matchup>, lineups: WeekLin
     val idx = pager.currentPage % n
     val settled = pager.settledPage % n
 
-    LaunchedEffect(settled) { tiles.animateScrollToItem((settled - 1).coerceAtLeast(0)) }
+    val haptics = LocalHapticFeedback.current
+    var lastSettled by remember { mutableIntStateOf(settled) }
+    LaunchedEffect(settled) {
+        // A light tick when a swipe lands on the next matchup.
+        if (settled != lastSettled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        lastSettled = settled
+        tiles.animateScrollToItem((settled - 1).coerceAtLeast(0))
+    }
 
     // Every matchup this week; tap one, or swipe the card below.
     LazyRow(
@@ -205,9 +214,7 @@ private fun WeekMatchups(d: Dashboard, matchups: List<Matchup>, lineups: WeekLin
     }
 
     when {
-        lineups == null || lineups is WeekLineups.Loading -> Row(
-            Modifier.fillMaxWidth().padding(24.dp), horizontalArrangement = Arrangement.Center,
-        ) { CircularProgressIndicator() }
+        lineups == null || lineups is WeekLineups.Loading -> PlaceholderRows(9)
         lineups is WeekLineups.Unavailable -> Text(lineups.message, Modifier.padding(top = 16.dp),
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         v.starters.all { it.home == null && it.away == null } -> Text("No lineups set for this matchup yet.",

@@ -1,5 +1,10 @@
 package com.fantasyanalyzer.ui
 
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.RepeatMode
 import android.os.Build
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.unit.sp
@@ -297,6 +302,30 @@ fun Picker(label: String, options: List<String>, selected: Int, onSelect: (Int) 
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             options.forEachIndexed { i, o ->
                 DropdownMenuItem(text = { Text(o) }, onClick = { onSelect(i); open = false })
+            }
+        }
+    }
+}
+
+/** Grey stand-ins shaped like rows of players, shown while data loads so the screen doesn't jump. */
+@Composable
+fun PlaceholderRows(count: Int = 6, modifier: Modifier = Modifier) {
+    val pulse = rememberInfiniteTransition(label = "placeholder")
+    val alpha by pulse.animateFloat(
+        initialValue = 0.35f, targetValue = 0.75f,
+        animationSpec = infiniteRepeatable(tween(800), RepeatMode.Reverse), label = "alpha",
+    )
+    val block = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = alpha)
+    Panel(modifier.padding(top = 8.dp)) {
+        repeat(count) { i ->
+            if (i > 0) PanelDivider()
+            Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(36.dp).clip(CircleShape).background(block))
+                Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+                    Box(Modifier.fillMaxWidth(0.55f).height(12.dp).clip(RoundedCornerShape(4.dp)).background(block))
+                    Box(Modifier.padding(top = 6.dp).fillMaxWidth(0.35f).height(10.dp).clip(RoundedCornerShape(4.dp)).background(block))
+                }
+                Box(Modifier.size(width = 40.dp, height = 16.dp).clip(RoundedCornerShape(4.dp)).background(block))
             }
         }
     }
