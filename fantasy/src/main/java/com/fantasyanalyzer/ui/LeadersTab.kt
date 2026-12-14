@@ -1,5 +1,15 @@
+@file:OptIn(ExperimentalMaterial3Api::class)
+
 package com.fantasyanalyzer.ui
 
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.Icons
+import androidx.compose.material3.Icon
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -157,8 +167,10 @@ internal fun LeadersScreen(d: Dashboard, myTeam: Int?, actions: LeadersActions) 
     }
 
     Column(Modifier.padding(top = 12.dp)) {
-        // Fantasy / Stats, then Cumulative / This week.
-        Row(Modifier.padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        // One row of controls: the view, and a Filters button for period and owner.
+        var showFilters by remember { mutableStateOf(false) }
+        Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             FilterChip(selected = !statsView, onClick = { statsView = false; resetSort(position, false) }, label = { Text("Fantasy") })
             FilterChip(selected = statsView, onClick = {
                 statsView = true
@@ -166,14 +178,13 @@ internal fun LeadersScreen(d: Dashboard, myTeam: Int?, actions: LeadersActions) 
                 if (position == ALL) position = "QB"
                 resetSort(position, true)
             }, label = { Text("Stats") })
-            Text("·", Modifier.align(Alignment.CenterVertically), color = muted)
-            FilterChip(selected = !weekly, onClick = { weekly = false }, label = { Text("Cumulative") })
-            FilterChip(selected = weekly, onClick = { weekly = true }, label = { Text("Weekly") })
-        }
-        if (weekly) {
-            Panel(Modifier.padding(bottom = 6.dp)) {
-                WeekBar(week, (1..lastWeek).toList(), if (week == lastWeek) WeekBadge.LIVE else WeekBadge.PAST) { week = it }
-            }
+            Spacer(Modifier.weight(1f))
+            val summary = listOfNotNull(
+                if (weekly) "Weekly" else "Season",
+                ownerNames.getOrNull(ownerIds.indexOf(owner))?.takeIf { owner != -1 },
+            ).joinToString(" · ")
+            AssistChip(onClick = { showFilters = true }, label = { Text(summary, maxLines = 1) },
+                trailingIcon = { Icon(Icons.Default.ArrowDropDown, contentDescription = "Filters") })
         }
         Row(
             Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 6.dp),
@@ -187,8 +198,32 @@ internal fun LeadersScreen(d: Dashboard, myTeam: Int?, actions: LeadersActions) 
                 )
             }
         }
-        Picker("Owner", ownerNames, ownerIds.indexOf(owner).coerceAtLeast(0), { owner = ownerIds[it] },
-            Modifier.fillMaxWidth().padding(bottom = 8.dp))
+        if (weekly) {
+            Panel(Modifier.padding(bottom = 6.dp)) {
+                WeekBar(week, (1..lastWeek).toList(), if (week == lastWeek) WeekBadge.LIVE else WeekBadge.PAST) { week = it }
+            }
+        }
+        if (showFilters) {
+            ModalBottomSheet(onDismissRequest = { showFilters = false }) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 24.dp)) {
+                    PanelHeading("Period")
+                    Row(Modifier.padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilterChip(selected = !weekly, onClick = { weekly = false }, label = { Text("Season") })
+                        FilterChip(selected = weekly, onClick = { weekly = true }, label = { Text("Weekly") })
+                    }
+                    PanelHeading("Owner", Modifier.padding(top = 10.dp))
+                    ownerIds.forEachIndexed { i, id ->
+                        Row(
+                            Modifier.fillMaxWidth().clickable { owner = id; showFilters = false }.padding(vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(ownerNames[i], Modifier.weight(1f), fontWeight = if (owner == id) FontWeight.Bold else FontWeight.Normal)
+                            if (owner == id) Icon(Icons.Default.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                }
+            }
+        }
 
         when {
             state.loading || (state.byPosition.isEmpty() && state.error == null) -> Row(

@@ -2,6 +2,13 @@
 
 package com.fantasyanalyzer.ui
 
+import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material3.TabRow
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBar
 import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -93,10 +100,11 @@ import kotlinx.coroutines.delay
 import com.fantasyanalyzer.data.slotName
 import java.util.Locale
 
-private val TABS = listOf(
-    "Standings", "Matchup", "My Team", "Waivers", "Playoffs", "Power", "Luck", "Lineups", "Scoring", "Head-to-Head", "Records",
-    "Leaders",
-)
+/** The bottom bar: game day up front, the analysis one tap deeper. */
+private enum class Section(val label: String) { MATCHUP("Matchup"), MY_TEAM("My Team"), PLAYERS("Players"), LEAGUE("League") }
+
+private val PLAYER_TABS = listOf("Waivers", "Leaders")
+private val LEAGUE_TABS = listOf("Standings", "Playoffs", "Power", "Luck", "Lineups", "Scoring", "Head-to-Head", "Records")
 
 @Composable
 fun DashboardScreen(
@@ -118,6 +126,8 @@ fun DashboardScreen(
     leadersActions: LeadersActions,
 ) {
     val dashboard = (state as? UiState.Loaded)?.dashboard
+    // Opens on Matchup.
+    var section by rememberSaveable { mutableStateOf(Section.MATCHUP) }
 
     // Live mode: refresh the current week every minute while games are on (every 5 otherwise),
     // only while the app is on screen.
@@ -168,6 +178,30 @@ fun DashboardScreen(
                 },
             )
         },
+        bottomBar = {
+            if (dashboard != null && dashboard.standings.isNotEmpty()) {
+                NavigationBar {
+                    Section.entries.forEach { sec ->
+                        NavigationBarItem(
+                            selected = section == sec,
+                            onClick = { section = sec },
+                            icon = {
+                                Icon(
+                                    when (sec) {
+                                        Section.MATCHUP -> Icons.Default.Home
+                                        Section.MY_TEAM -> Icons.Default.Person
+                                        Section.PLAYERS -> Icons.AutoMirrored.Filled.List
+                                        Section.LEAGUE -> Icons.Default.Star
+                                    },
+                                    contentDescription = null,
+                                )
+                            },
+                            label = { Text(sec.label) },
+                        )
+                    }
+                }
+            }
+        },
     ) { pad ->
         Box(Modifier.padding(pad).fillMaxSize()) {
             when (state) {
@@ -204,8 +238,8 @@ fun DashboardScreen(
                     if (state.dashboard.standings.isEmpty()) {
                         Centered { Text("No completed games yet this season.") }
                     } else {
-                        Tabs(state.dashboard, state.dashboard.myTeamId(settings), onSetMyTeam, weekLineups, onRequestWeek, lineupActions,
-                            playerWeeks, onRequestPlayer, waiverActions, leadersActions)
+                        Tabs(section, state.dashboard, state.dashboard.myTeamId(settings), onSetMyTeam, weekLineups, onRequestWeek,
+                            lineupActions, playerWeeks, onRequestPlayer, waiverActions, leadersActions)
                     }
                 }
             }
@@ -224,6 +258,7 @@ private fun Centered(content: @Composable () -> Unit) {
 
 @Composable
 private fun Tabs(
+    section: Section,
     d: Dashboard,
     myTeam: Int?,
     onSetMyTeam: (Int) -> Unit,
@@ -235,8 +270,8 @@ private fun Tabs(
     waiverActions: WaiverActions,
     leadersActions: LeadersActions,
 ) {
-    // Opens on Matchup (tab order unchanged).
-    var tab by rememberSaveable { mutableIntStateOf(TABS.indexOf("Matchup")) }
+    var playersTab by rememberSaveable { mutableIntStateOf(0) }
+    var leagueTab by rememberSaveable { mutableIntStateOf(0) }
     var sheetPlayer by remember { mutableStateOf<Player?>(null) }
     sheetPlayer?.let { p ->
         LaunchedEffect(p.id) { onRequestPlayer(p.id) }
@@ -252,25 +287,40 @@ private fun Tabs(
         LocalOpenTeam provides { id: Int -> profileTeam = id },
     ) {
         Column {
-            ScrollableTabRow(selectedTabIndex = tab, edgePadding = 8.dp) {
-                TABS.forEachIndexed { i, title ->
-                    Tab(selected = tab == i, onClick = { tab = i }, text = { Text(title) })
+            // Sub-tabs only where a section has more than one screen.
+            when (section) {
+                Section.PLAYERS -> TabRow(selectedTabIndex = playersTab) {
+                    PLAYER_TABS.forEachIndexed { i, title ->
+                        Tab(selected = playersTab == i, onClick = { playersTab = i }, text = { Text(title) })
+                    }
                 }
+                Section.LEAGUE -> ScrollableTabRow(selectedTabIndex = leagueTab, edgePadding = 8.dp) {
+                    LEAGUE_TABS.forEachIndexed { i, title ->
+                        Tab(selected = leagueTab == i, onClick = { leagueTab = i }, text = { Text(title) })
+                    }
+                }
+                else -> {}
             }
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp)) {
-                when (tab) {
-                    0 -> standingsTab(d)
-                    1 -> item(key = "matchup") { MatchupTab(d, myTeam, weekLineups, onRequestWeek) }
-                    2 -> item(key = "myteam") { MyTeamScreen(d, myTeam, onSetMyTeam, lineupActions, weekLineups, onRequestWeek) }
-                    3 -> item(key = "waivers") { WaiversScreen(d, myTeam, onSetMyTeam, waiverActions) }
-                    4 -> playoffsTab(d, myTeam)
-                    5 -> powerTab(d)
-                    6 -> luckTab(d, myTeam)
-                    7 -> lineupsTab(d)
-                    8 -> scoringTab(d)
-                    9 -> headToHeadTab(d)
-                    10 -> recordsTab(d)
-                    else -> item(key = "leaders") { LeadersScreen(d, myTeam, leadersActions) }
+                when (section) {
+                    Section.MATCHUP -> item(key = "matchup") { MatchupTab(d, myTeam, weekLineups, onRequestWeek) }
+                    Section.MY_TEAM -> item(key = "myteam") {
+                        MyTeamScreen(d, myTeam, onSetMyTeam, lineupActions, weekLineups, onRequestWeek)
+                    }
+                    Section.PLAYERS -> when (playersTab) {
+                        0 -> item(key = "waivers") { WaiversScreen(d, myTeam, onSetMyTeam, waiverActions) }
+                        else -> item(key = "leaders") { LeadersScreen(d, myTeam, leadersActions) }
+                    }
+                    Section.LEAGUE -> when (LEAGUE_TABS[leagueTab]) {
+                        "Standings" -> standingsTab(d)
+                        "Playoffs" -> playoffsTab(d, myTeam)
+                        "Power" -> powerTab(d)
+                        "Luck" -> luckTab(d, myTeam)
+                        "Lineups" -> lineupsTab(d)
+                        "Scoring" -> scoringTab(d)
+                        "Head-to-Head" -> headToHeadTab(d)
+                        else -> recordsTab(d)
+                    }
                 }
             }
         }
@@ -654,11 +704,8 @@ private fun LazyListScope.scoringTab(d: Dashboard) {
                 else -> "Tap a team to highlight it."
             },
         )
-        Row(Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf("Weekly", "Cumulative", "Week by week", "Heat map").forEachIndexed { i, label ->
-                FilterChip(selected = mode == i, onClick = { mode = i }, label = { Text(label) })
-            }
-        }
+        Picker("View", listOf("Weekly scores", "Cumulative", "Week by week", "Heat map"), mode, { mode = it },
+            Modifier.fillMaxWidth().padding(bottom = 6.dp))
         if (mode == 2) {
             WeekTable(d)
         } else if (mode == 3) {
