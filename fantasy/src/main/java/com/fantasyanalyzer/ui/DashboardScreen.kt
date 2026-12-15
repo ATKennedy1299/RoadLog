@@ -2,6 +2,10 @@
 
 package com.fantasyanalyzer.ui
 
+import androidx.compose.ui.draw.clipToBounds
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.flow.first
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.material3.pulltorefresh.PullToRefreshContainer
@@ -284,11 +288,12 @@ private fun Tabs(
     val stillRefreshing by rememberUpdatedState(refreshing)
     if (pull.isRefreshing) LaunchedEffect(Unit) {
         onRefresh()
-        // If the reload finished (or never started) before we saw it, don't leave the spinner up.
-        delay(1_500)
-        if (!stillRefreshing) pull.endRefresh()
+        // Wait for the reload to start (it may already have), then to finish, with time limits
+        // so the spinner can never stay up.
+        withTimeoutOrNull(1_500) { snapshotFlow { stillRefreshing }.first { it } }
+        withTimeoutOrNull(30_000) { snapshotFlow { stillRefreshing }.first { !it } }
+        pull.endRefresh()
     }
-    LaunchedEffect(refreshing) { if (!refreshing) pull.endRefresh() }
     var sheetPlayer by remember { mutableStateOf<Player?>(null) }
     sheetPlayer?.let { p ->
         LaunchedEffect(p.id) { onRequestPlayer(p.id) }
@@ -318,7 +323,8 @@ private fun Tabs(
                 }
                 else -> {}
             }
-            Box(Modifier.fillMaxSize().nestedScroll(pull.nestedScrollConnection)) {
+            // Clipped: the idle indicator parks just above the content and would otherwise show over the sub-tabs.
+            Box(Modifier.fillMaxSize().clipToBounds().nestedScroll(pull.nestedScrollConnection)) {
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp)) {
                 when (section) {
                     Section.MATCHUP -> item(key = "matchup") { MatchupTab(d, myTeam, weekLineups, onRequestWeek) }
@@ -341,7 +347,8 @@ private fun Tabs(
                     }
                 }
             }
-            PullToRefreshContainer(pull, Modifier.align(Alignment.TopCenter))
+            // Only while pulling or refreshing, so a finished refresh never leaves a spinner behind.
+            if (pull.isRefreshing || pull.progress > 0f) PullToRefreshContainer(pull, Modifier.align(Alignment.TopCenter))
             }
         }
     }
