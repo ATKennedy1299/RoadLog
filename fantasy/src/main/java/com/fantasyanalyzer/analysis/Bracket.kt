@@ -34,67 +34,72 @@ object Brackets {
         var size = 1
         while (size < spots) size *= 2
         val roundCount = Integer.numberOfTrailingZeros(size)
-        val order = Odds.bracketOrder(size) // seed at each position
+        val order = Odds.bracketOrder(size) // seed at each bracket position
         val position = order.withIndex().associate { (i, seed) -> seed to i }
-        val seedOf = seeds
         val teamAt = seeds.entries.associate { (team, seed) -> seed to team }
+        fun side(team: Int?, points: Double? = null, won: Boolean = false) = BracketSide(team, team?.let { seeds[it] }, points, won)
+        // Where a game sits in its round: by the bracket position of its best seed (ESPN's own games
+        // decide who plays whom, so reseeded leagues come out right too).
+        fun rank(g: BracketGame) = listOfNotNull(g.top.seed, g.bottom.seed).minOrNull()?.let { position[it] } ?: Int.MAX_VALUE
 
         // ESPN's bracket games by round: one matchup period per round, in order.
         val bracketGames = league.matchups.filter { it.inWinnersBracket }
         val weeks = bracketGames.map { it.week }.distinct().sorted()
-        // When ESPN lists the bye weeks as their own (bye) games they count as round 1 too.
-        val byRound = weeks.withIndex().associate { (i, w) -> i to bracketGames.filter { it.week == w } }
 
-        fun slotOf(team: Int, round: Int): Int? = seedOf[team]?.let { position[it] }?.shr(round + 1)
+        fun fromMatchup(r: Int, m: Matchup): BracketGame {
+            val away = m.awayId ?: return BracketGame(r, 0, side(m.homeId, won = true), side(null), m.week, complete = true, bye = true)
+            val home = side(m.homeId, m.homePoints.takeIf { it > 0 || m.complete }, m.winner == "HOME")
+            val other = side(away, m.awayPoints.takeIf { it > 0 || m.complete }, m.winner == "AWAY")
+            val (top, bottom) = if ((home.seed ?: 99) <= (other.seed ?: 99)) home to other else other to home
+            return BracketGame(r, 0, top, bottom, m.week, m.complete)
+        }
+
+        fun winnerOf(g: BracketGame): BracketSide? = when {
+            g.top.won -> g.top.copy(points = null, won = false)
+            g.bottom.won -> g.bottom.copy(points = null, won = false)
+            else -> null
+        }
 
         val rounds = mutableListOf<List<BracketGame>>()
         for (r in 0 until roundCount) {
-            val games = (0 until (size shr (r + 1))).map { slot ->
-                val m: Matchup? = byRound[r].orEmpty().firstOrNull { g ->
-                    slotOf(g.homeId, r) == slot || g.awayId?.let { slotOf(it, r) } == slot
+            val expected = size shr (r + 1)
+            val scheduled = weeks.getOrNull(r)?.let { w -> bracketGames.filter { it.week == w } }.orEmpty()
+            val games: List<BracketGame> = when {
+                scheduled.isNotEmpty() -> {
+                    val played = scheduled.map { fromMatchup(r, it) }
+                    if (r == 0) {
+                        // Seeds with no first-round game had a bye (ESPN may or may not list those).
+                        val inRound = played.flatMap { listOfNotNull(it.top.teamId, it.bottom.teamId) }.toSet()
+                        val byes = (1..spots).mapNotNull { teamAt[it] }.filter { it !in inRound }
+                            .map { BracketGame(r, 0, side(it, won = true), side(null), weeks[0], complete = true, bye = true) }
+                        played + byes
+                    } else played
                 }
-                if (m != null && m.awayId != null) {
-                    val home = BracketSide(m.homeId, seedOf[m.homeId], m.homePoints.takeIf { it > 0 || m.complete },
-                        m.winner == "HOME")
-                    val away = BracketSide(m.awayId, seedOf[m.awayId], m.awayPoints.takeIf { it > 0 || m.complete },
-                        m.winner == "AWAY")
-                    // Better seed on top.
-                    val (top, bottom) = if ((home.seed ?: 99) <= (away.seed ?: 99)) home to away else away to home
-                    BracketGame(r, slot, top, bottom, m.week, m.complete)
-                } else if (r == 0) {
+                r == 0 -> (0 until expected).map { slot ->
+                    // Not started: the seeded matchups, with byes for the top seeds.
                     val topSeed = order[2 * slot]
                     val bottomSeed = order[2 * slot + 1]
-                    if (bottomSeed > spots) {
-                        BracketGame(r, slot, BracketSide(teamAt[topSeed], topSeed, won = true), BracketSide(null, null), bye = true,
-                            complete = true)
-                    } else {
-                        BracketGame(r, slot, BracketSide(teamAt[topSeed], topSeed), BracketSide(teamAt[bottomSeed], bottomSeed),
-                            week = weeks.firstOrNull())
-                    }
-                } else {
-                    // Not scheduled yet: whoever has come through the two games feeding this one.
+                    if (bottomSeed > spots) BracketGame(r, slot, side(teamAt[topSeed], won = true), side(null), complete = true, bye = true)
+                    else BracketGame(r, slot, side(teamAt[topSeed]), side(teamAt[bottomSeed]))
+                }
+                else -> {
+                    // Not scheduled yet: whoever has come through, paired as the bracket feeds them.
                     val prev = rounds[r - 1]
-                    fun winner(g: BracketGame?): BracketSide = when {
-                        g == null -> BracketSide(null, null)
-                        g.top.won -> g.top.copy(points = null, won = false)
-                        g.bottom.won -> g.bottom.copy(points = null, won = false)
-                        else -> BracketSide(null, null)
+                    (0 until expected).map { slot ->
+                        val a = prev.getOrNull(2 * slot)?.let { winnerOf(it) } ?: side(null)
+                        val b = prev.getOrNull(2 * slot + 1)?.let { winnerOf(it) } ?: side(null)
+                        val (top, bottom) = if ((a.seed ?: 99) <= (b.seed ?: 99)) a to b else b to a
+                        BracketGame(r, slot, top, bottom)
                     }
-                    val a = winner(prev.getOrNull(2 * slot))
-                    val b = winner(prev.getOrNull(2 * slot + 1))
-                    val (top, bottom) = if ((a.seed ?: 99) <= (b.seed ?: 99)) a to b else b to a
-                    BracketGame(r, slot, top, bottom, weeks.getOrNull(r))
                 }
             }
-            rounds += games
+            // Line the round up by seed, and pad with TBD games if ESPN has fewer than a full round.
+            val sorted = games.sortedBy { rank(it) }
+            val padded = sorted + List((expected - sorted.size).coerceAtLeast(0)) { BracketGame(r, 0, side(null), side(null)) }
+            rounds += padded.withIndex().map { (i, g) -> g.copy(slot = i) }
         }
-        val final = rounds.last().single()
-        val champion = when {
-            !final.complete -> null
-            final.top.won -> final.top.teamId
-            final.bottom.won -> final.bottom.teamId
-            else -> null
-        }
+        val final = rounds.last().first()
+        val champion = if (final.complete) winnerOf(final)?.teamId else null
         val names = (0 until roundCount).map { r ->
             when (roundCount - 1 - r) {
                 0 -> "Championship"

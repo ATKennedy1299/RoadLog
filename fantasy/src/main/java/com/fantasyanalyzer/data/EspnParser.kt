@@ -74,12 +74,25 @@ object EspnParser {
             }
         }
 
+        // ESPN can leave a finished playoff game "UNDECIDED" for a while. Once every NFL week of
+        // its matchup period is over, call it by the points so results and advancement show.
+        val settled = matchups.map { m ->
+            val weeksOfPeriod = periods[m.week] ?: listOf(m.week)
+            val over = weeksOfPeriod.all { it < scoringPeriod }
+            if (m.winner != "UNDECIDED" || !over || m.awayId == null || (m.homePoints == 0.0 && m.awayPoints == 0.0)) m
+            else m.copy(winner = when {
+                m.homePoints > m.awayPoints -> "HOME"
+                m.awayPoints > m.homePoints -> "AWAY"
+                else -> "TIE"
+            })
+        }
+
         return League(
             id = raw.optLong("id", 0),
             year = raw.optInt("seasonId", 0),
             name = settings.optString("name", "Fantasy League").ifBlank { "Fantasy League" },
             teams = teams,
-            matchups = matchups,
+            matchups = settled,
             currentWeek = current,
             regularSeasonWeeks = regWeeks,
             lineupSlotCounts = slotCounts,

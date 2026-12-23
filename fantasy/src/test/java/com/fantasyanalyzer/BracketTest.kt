@@ -1,12 +1,15 @@
 package com.fantasyanalyzer
 
+import com.fantasyanalyzer.analysis.Analysis
 import com.fantasyanalyzer.analysis.Brackets
+import com.fantasyanalyzer.data.EspnParser
 import com.fantasyanalyzer.data.League
 import com.fantasyanalyzer.data.Matchup
 import com.fantasyanalyzer.data.Team
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.json.JSONObject
 import org.junit.Test
 
 class BracketTest {
@@ -47,6 +50,54 @@ class BracketTest {
         val final = b.rounds[2].single()
         assertNull(final.top.teamId) // still to be decided
         assertNull(b.champion)
+    }
+
+    @Test
+    fun afterTheByesRoundTwoComesFromEspn() {
+        // Round 1 over; ESPN reseeded: the 1 seed plays the lowest seed left (6), the 2 seed plays the 4.
+        val ms = listOf(
+            game(15, 4, 5, 110.0, 100.0, "HOME"), game(15, 3, 6, 90.0, 120.0, "AWAY"),
+            game(16, 1, 6, 0.0, 0.0, "UNDECIDED"), game(16, 2, 4, 0.0, 0.0, "UNDECIDED"),
+        )
+        val league = League(1, 2026, "L", teams, ms, 16, 14, mapOf(0 to 1), playoffTeamCount = 6)
+        val b = Brackets.build(league, Brackets.seeds(league, emptyList()))!!
+        val semis = b.rounds[1]
+        assertEquals(listOf(11, 16), listOf(semis[0].top.teamId, semis[0].bottom.teamId))
+        assertEquals(listOf(12, 14), listOf(semis[1].top.teamId, semis[1].bottom.teamId))
+        assertTrue(semis.none { it.top.teamId == null || it.bottom.teamId == null }) // no TBD after the byes
+    }
+
+    @Test
+    fun roundTwoNotScheduledYetUsesWhoAdvanced() {
+        val ms = listOf(game(15, 4, 5, 110.0, 100.0, "HOME"), game(15, 3, 6, 90.0, 120.0, "AWAY"))
+        val league = League(1, 2026, "L", teams, ms, 16, 14, mapOf(0 to 1), playoffTeamCount = 6)
+        val semis = Brackets.build(league, Brackets.seeds(league, emptyList()))!!.rounds[1]
+        assertEquals(listOf(11, 14), listOf(semis[0].top.teamId, semis[0].bottom.teamId)) // bye team vs 4/5 winner
+        assertEquals(listOf(12, 16), listOf(semis[1].top.teamId, semis[1].bottom.teamId))
+    }
+
+    @Test
+    fun finishedButUndecidedPlayoffGamesCount() {
+        // Week 15 is over (we're in 16) but ESPN still says UNDECIDED; week 16's game is in progress.
+        val raw = JSONObject(
+            """{"id": 1, "seasonId": 2026, "scoringPeriodId": 16,
+              "status": {"currentMatchupPeriod": 16},
+              "settings": {"scheduleSettings": {"matchupPeriodCount": 14, "playoffTeamCount": 4,
+                "matchupPeriods": {"15": [15], "16": [16]}}},
+              "teams": [{"id": 1, "playoffSeed": 1}, {"id": 2, "playoffSeed": 4}, {"id": 3, "playoffSeed": 2}, {"id": 4, "playoffSeed": 3}],
+              "schedule": [
+                {"matchupPeriodId": 15, "playoffTierType": "WINNERS_BRACKET", "winner": "UNDECIDED",
+                 "home": {"teamId": 1, "totalPoints": 120.5}, "away": {"teamId": 2, "totalPoints": 98.0}},
+                {"matchupPeriodId": 16, "playoffTierType": "WINNERS_BRACKET", "winner": "UNDECIDED",
+                 "home": {"teamId": 1, "totalPoints": 40.0}, "away": {"teamId": 3, "totalPoints": 12.0}}]}"""
+        )
+        val league = EspnParser.parseLeague(raw)
+        val w15 = league.matchups.first { it.week == 15 }
+        assertEquals("HOME", w15.winner)
+        assertTrue(w15.complete)
+        assertEquals("UNDECIDED", league.matchups.first { it.week == 16 }.winner) // still being played
+        // So the scoring views include it.
+        assertTrue(Analysis.teamWeeks(league, includePlayoffs = true).any { it.week == 15 })
     }
 
     @Test
