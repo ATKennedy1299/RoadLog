@@ -47,7 +47,8 @@ object Brackets {
         val weeks = bracketGames.map { it.week }.distinct().sorted()
 
         fun fromMatchup(r: Int, m: Matchup): BracketGame {
-            val away = m.awayId ?: return BracketGame(r, 0, side(m.homeId, won = true), side(null), m.week, complete = true, bye = true)
+            val away = m.awayId ?: return BracketGame(r, 0, side(m.homeId, m.homePoints.takeIf { it > 0 }, won = true), side(null),
+                m.week, complete = true, bye = true)
             val home = side(m.homeId, m.homePoints.takeIf { it > 0 || m.complete }, m.winner == "HOME")
             val other = side(away, m.awayPoints.takeIf { it > 0 || m.complete }, m.winner == "AWAY")
             val (top, bottom) = if ((home.seed ?: 99) <= (other.seed ?: 99)) home to other else other to home

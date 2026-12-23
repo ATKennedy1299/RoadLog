@@ -413,7 +413,7 @@ private fun PageDots(count: Int, current: Int) {
 
 /** "W2" / "L1": the team's current streak of results. */
 private fun streak(d: Dashboard, teamId: Int): String? {
-    val results = d.games.filter { it.teamId == teamId }.sortedBy { it.week }.map { it.result }
+    val results = d.games.filter { it.teamId == teamId && !it.bye }.sortedBy { it.week }.map { it.result }
     val last = results.lastOrNull() ?: return null
     return "$last${results.takeLastWhile { it == last }.size}"
 }

@@ -26,13 +26,14 @@ object WeeklyRecap {
         val out = mutableListOf<RecapLine>()
         val high = games.maxBy { it.points }
         val low = games.minBy { it.points }
-        out += RecapLine("High score", high.team, "${f1(high.points)} vs ${high.opponent}")
-        out += RecapLine("Low score", low.team, "${f1(low.points)} vs ${low.opponent}")
-        val decided = games.filter { it.margin > 0 }
+        fun vs(g: TeamGame) = if (g.bye) "on a bye" else "vs ${g.opponent}"
+        out += RecapLine("High score", high.team, "${f1(high.points)} ${vs(high)}")
+        out += RecapLine("Low score", low.team, "${f1(low.points)} ${vs(low)}")
+        val decided = games.filter { it.margin > 0 && !it.bye }
         decided.maxByOrNull { it.margin }?.let { g ->
             out += RecapLine("Biggest blowout", "${g.team} over ${g.opponent}", "${f1(g.points)}–${f1(g.oppPoints)}, by ${f1(g.margin)}")
         }
-        (decided + games.filter { it.margin == 0.0 && it.teamId < it.oppId }).minByOrNull { abs(it.margin) }?.let { g ->
+        (decided + games.filter { it.margin == 0.0 && !it.bye && it.teamId < it.oppId }).minByOrNull { abs(it.margin) }?.let { g ->
             out += RecapLine(
                 "Closest game",
                 if (g.margin == 0.0) "${g.team} and ${g.opponent} tied" else "${g.team} over ${g.opponent}",

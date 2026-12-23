@@ -57,7 +57,7 @@ object TeamStats {
 
     /** Win and loss streaks from one team's games. */
     fun streaks(games: List<TeamGame>): Streaks {
-        val results = games.sortedBy { it.week }.map { it.result }
+        val results = games.filter { !it.bye }.sortedBy { it.week }.map { it.result }
         var longestW = 0
         var longestL = 0
         var run = 0

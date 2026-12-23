@@ -101,6 +101,31 @@ class BracketTest {
     }
 
     @Test
+    fun byeScoresCountInScoringButNotRecords() {
+        val raw = JSONObject(
+            """{"id": 1, "seasonId": 2026, "scoringPeriodId": 16,
+              "status": {"currentMatchupPeriod": 16},
+              "settings": {"scheduleSettings": {"matchupPeriodCount": 14, "playoffTeamCount": 6,
+                "matchupPeriods": {"15": [15], "16": [16]}}},
+              "teams": [{"id": 1, "playoffSeed": 1}, {"id": 4, "playoffSeed": 4}, {"id": 5, "playoffSeed": 5}],
+              "schedule": [
+                {"matchupPeriodId": 15, "playoffTierType": "WINNERS_BRACKET", "winner": "UNDECIDED",
+                 "home": {"teamId": 1, "totalPoints": 131.2}},
+                {"matchupPeriodId": 15, "playoffTierType": "WINNERS_BRACKET", "winner": "HOME",
+                 "home": {"teamId": 4, "totalPoints": 110.0}, "away": {"teamId": 5, "totalPoints": 100.0}},
+                {"matchupPeriodId": 16, "playoffTierType": "WINNERS_BRACKET", "winner": "UNDECIDED",
+                 "home": {"teamId": 1, "totalPoints": 20.0}}]}"""
+        )
+        val league = EspnParser.parseLeague(raw)
+        val scores = Analysis.teamScores(league)
+        val bye = scores.single { it.teamId == 1 }
+        assertTrue(bye.bye)
+        assertEquals(131.2, bye.points, 1e-9) // week 15's bye score; week 16 isn't over
+        assertEquals('B', bye.result)
+        assertTrue(Analysis.teamWeeks(league, includePlayoffs = true).none { it.bye }) // records never see byes
+    }
+
+    @Test
     fun seedsFallBackToStandings() {
         val noSeeds = teams.mapValues { (_, t) -> t.copy(playoffSeed = null) }
         val league = League(1, 2026, "L", noSeeds, emptyList(), 10, 14, mapOf(0 to 1), playoffTeamCount = 4)

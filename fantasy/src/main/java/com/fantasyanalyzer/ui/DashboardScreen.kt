@@ -783,10 +783,15 @@ private fun LazyListScope.scoringTab(d: Dashboard) {
                         Text("WK ${g.week}", Modifier.width(44.dp), style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         ResultBadge(g.result)
-                        Text("${fmt1(g.points)}–${fmt1(g.oppPoints)}", Modifier.width(104.dp).padding(start = 8.dp),
+                        Text(if (g.bye) fmt1(g.points) else "${fmt1(g.points)}–${fmt1(g.oppPoints)}",
+                            Modifier.width(104.dp).padding(start = 8.dp),
                             style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                        TeamLogo(d.logo(g.oppId), g.opponent, 20.dp, Modifier.padding(end = 6.dp), CircleShape)
-                        Text(g.opponent, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (g.bye) {
+                            Text("Playoff bye", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        } else {
+                            TeamLogo(d.logo(g.oppId), g.opponent, 20.dp, Modifier.padding(end = 6.dp), CircleShape)
+                            Text(g.opponent, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                     }
                 }
             }
@@ -914,7 +919,7 @@ private fun WeekTable(d: Dashboard) {
                     // In the playoffs, say which bracket the game was in.
                     val tier = d.league.matchups.firstOrNull { m -> m.week == g.week && (m.homeId == g.teamId || m.awayId == g.teamId) }
                         ?.takeIf { it.isPlayoff }?.let { if (it.inWinnersBracket) " · Playoffs" else " · Consolation" } ?: ""
-                    TeamCell(d, g.teamId, g.team, "vs ${g.opponent} ${fmt1(g.oppPoints)}$tier")
+                    TeamCell(d, g.teamId, g.team, if (g.bye) "Playoff bye" else "vs ${g.opponent} ${fmt1(g.oppPoints)}$tier")
                 }
                 Text(if (tied > 0) "$beat-$lost-$tied" else "$beat-$lost", Modifier.width(64.dp), textAlign = TextAlign.End,
                     style = MaterialTheme.typography.bodySmall, color = muted)
@@ -1277,7 +1282,7 @@ private fun TeamProfileSheet(d: Dashboard, teamId: Int, onDismiss: () -> Unit) {
                 PositionBar(byPos, Modifier.padding(top = 4.dp))
             }
 
-            val h2h = games.groupBy { it.oppId }
+            val h2h = games.filter { !it.bye }.groupBy { it.oppId }
             if (h2h.isNotEmpty()) {
                 SectionTitle("Head-to-head")
                 h2h.entries.sortedBy { d.league.teamName(it.key) }.forEach { (opp, gs) ->

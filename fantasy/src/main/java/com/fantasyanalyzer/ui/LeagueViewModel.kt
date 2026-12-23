@@ -51,8 +51,8 @@ import java.io.File
 class LeagueAnalytics(data: LeagueData) {
     private val league = data.league
     val standings: List<StandingRow> = Analysis.standings(league)
-    /** Every finished game, playoffs included, for the scoring views (standings and odds stay regular season). */
-    val games: List<TeamGame> = Analysis.teamWeeks(league, includePlayoffs = true)
+    /** Every finished game and playoff bye score, for the scoring views (standings and odds stay regular season). */
+    val games: List<TeamGame> = Analysis.teamScores(league)
     val headToHead: Matrix<Record?> = Analysis.headToHead(league)
     val scheduleSwap: Matrix<Double> = Analysis.scheduleSwap(league)
     val notable: List<Pair<String, List<TeamGame>>> = Analysis.notableGames(league)

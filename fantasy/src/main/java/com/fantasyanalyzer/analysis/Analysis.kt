@@ -19,9 +19,15 @@ data class TeamGame(
     val opponent: String,
     val oppPoints: Double,
 ) {
-    val result: Char get() = when { points > oppPoints -> 'W'; points < oppPoints -> 'L'; else -> 'T' }
+    /** A playoff bye: ESPN still scores the team's lineup, but there's no opponent. */
+    val bye: Boolean get() = oppId == BYE
+
+    val result: Char get() = when { bye -> 'B'; points > oppPoints -> 'W'; points < oppPoints -> 'L'; else -> 'T' }
     val margin: Double get() = points - oppPoints
 }
+
+/** [TeamGame.oppId] for a playoff bye. */
+const val BYE = 0
 
 data class Record(val w: Int, val l: Int, val t: Int) {
     override fun toString() = if (t > 0) "$w-$l-$t" else "$w-$l"
@@ -90,6 +96,19 @@ object Analysis {
                     TeamGame(m.week, away, league.teamName(away), m.awayPoints, m.homeId, league.teamName(m.homeId), m.homePoints),
                 )
             }
+
+    /**
+     * Every finished game, playoffs included, plus playoff byes once their week
+     * is over (ESPN scores the bye team's lineup too): what the scoring views show.
+     * Records, head-to-head and luck use [teamWeeks], which has no byes.
+     */
+    fun teamScores(league: League): List<TeamGame> {
+        val byes = league.matchups
+            .filter { it.isPlayoff && it.awayId == null && it.homePoints > 0 }
+            .filter { m -> (league.matchupPeriods[m.week] ?: listOf(m.week)).all { it < league.currentScoringPeriod } }
+            .map { m -> TeamGame(m.week, m.homeId, league.teamName(m.homeId), m.homePoints, BYE, "Bye", 0.0) }
+        return teamWeeks(league, includePlayoffs = true) + byes
+    }
 
     /** Record each team would have if it played every other team every week. */
     fun allPlay(games: List<TeamGame>): Map<Int, Record> {
