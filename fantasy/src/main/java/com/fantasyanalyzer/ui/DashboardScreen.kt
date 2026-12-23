@@ -709,9 +709,14 @@ private fun LazyListScope.scoringTab(d: Dashboard) {
         // Running totals all climb together, so cumulative mode plots each team's
         // total minus the league's average total: the gaps are what matter.
         val totals = remember(d) {
+            // Every week for every team: a week without a game (a playoff bye, or knocked out) carries the
+            // total forward, so those teams keep their line and still count toward the average.
+            val allWeeks = d.games.map { it.week }.distinct().sorted()
             d.games.groupBy { it.team }.mapValues { (_, g) ->
-                val weeks = g.sortedBy { it.week }
-                weeks.runningFold(0.0) { total, w -> total + w.points }.drop(1).zip(weeks) { total, w -> w.week to total }
+                val byWeek = g.groupBy { it.week }.mapValues { (_, gs) -> gs.sumOf { it.points } }
+                val first = byWeek.keys.min()
+                var total = 0.0
+                allWeeks.filter { it >= first }.map { w -> total += byWeek[w] ?: 0.0; w to total }
             }
         }
         val avgTotal = remember(totals) {
