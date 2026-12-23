@@ -1,5 +1,8 @@
 package com.fantasyanalyzer.ui
 
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.material3.TextButton
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -80,6 +83,12 @@ internal fun BracketView(d: Dashboard, myTeam: Int?) {
         }
     }
 
+    // For tracking down bracket problems: the playoff data as the app sees it, to paste into a bug report.
+    val clipboard = LocalClipboardManager.current
+    TextButton(onClick = { clipboard.setText(AnnotatedString(bracketDebugText(d, seeds))) }) {
+        Text("Copy bracket data", style = MaterialTheme.typography.labelSmall)
+    }
+
     // Consolation games, by week.
     val consolation = d.league.matchups.filter { it.isPlayoff && !it.inWinnersBracket && it.awayId != null }
     if (consolation.isNotEmpty()) {
@@ -147,5 +156,17 @@ private fun SideRow(d: Dashboard, side: BracketSide, g: BracketGame) {
             Text(fmt1(it), Modifier.padding(start = 4.dp), style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.End,
                 fontWeight = if (side.won) FontWeight.Bold else FontWeight.Normal, color = if (lost) muted else Color.Unspecified)
         }
+    }
+}
+
+/** Seeds, playoff settings and every playoff game, as plain text. Nothing private beyond team names and scores. */
+private fun bracketDebugText(d: Dashboard, seeds: Map<Int, Int>): String = buildString {
+    val l = d.league
+    appendLine("spots=${l.playoffTeamCount} regWeeks=${l.regularSeasonWeeks} week=${l.currentWeek} nflWeek=${l.currentScoringPeriod}")
+    appendLine("periods=" + l.matchupPeriods.filterKeys { it > l.regularSeasonWeeks }.toSortedMap())
+    appendLine("espnSeeds=" + l.teams.values.sortedBy { it.playoffSeed ?: 99 }.joinToString { "${it.id}:${it.playoffSeed}" })
+    appendLine("seedsUsed=" + seeds.entries.sortedBy { it.value }.joinToString { "${it.key}:${it.value}" })
+    l.matchups.filter { it.isPlayoff || it.tier != "NONE" }.sortedWith(compareBy({ it.week }, { it.tier })).forEach { m ->
+        appendLine("wk${m.week} ${m.tier} ${m.homeId}(${m.homePoints}) v ${m.awayId}(${m.awayPoints}) ${m.winner}")
     }
 }
