@@ -20,7 +20,8 @@ object EspnParser {
             } ?: ""
             val logo = t.optString("logo").takeIf { it.startsWith("http") }
             val faabSpent = t.optJSONObject("transactionCounter")?.optInt("acquisitionBudgetSpent", 0) ?: 0
-            id to Team(id, teamName(t), t.optString("abbrev"), owner, ownerIds, t.optInt("divisionId", 0), logo, faabSpent)
+            val seed = t.optInt("playoffSeed", 0).takeIf { it > 0 }
+            id to Team(id, teamName(t), t.optString("abbrev"), owner, ownerIds, t.optInt("divisionId", 0), logo, faabSpent, seed)
         }
 
         val sched = settings.optJSONObject("scheduleSettings") ?: JSONObject()
@@ -39,6 +40,7 @@ object EspnParser {
                 awayPoints = away?.optDouble("totalPoints", 0.0)?.orZero() ?: 0.0,
                 winner = m.optString("winner", "UNDECIDED").ifBlank { "UNDECIDED" },
                 isPlayoff = tier != "NONE" || (regWeeks > 0 && week > regWeeks),
+                tier = tier,
             )
         }
 

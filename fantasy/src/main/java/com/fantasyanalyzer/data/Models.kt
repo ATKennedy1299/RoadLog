@@ -27,6 +27,8 @@ data class Team(
     val logo: String? = null,
     /** Waiver budget (FAAB) spent so far this season. */
     val faabSpent: Int = 0,
+    /** Playoff seed ESPN assigned, once the regular season is over; null before. */
+    val playoffSeed: Int? = null,
 )
 
 data class Matchup(
@@ -37,7 +39,11 @@ data class Matchup(
     val awayPoints: Double,
     val winner: String, // HOME, AWAY, TIE, UNDECIDED
     val isPlayoff: Boolean,
+    /** ESPN's playoff tier: NONE, WINNERS_BRACKET, or a consolation ladder. */
+    val tier: String = "NONE",
 ) {
+    /** A game in the championship bracket (not consolation). */
+    val inWinnersBracket: Boolean get() = tier == "WINNERS_BRACKET"
     val complete: Boolean get() = winner != "UNDECIDED"
 }
 

@@ -124,6 +124,8 @@ internal fun NoOutlook(d: Dashboard) {
 
 internal fun LazyListScope.playoffsTab(d: Dashboard, myTeam: Int?) {
     val odds = d.playoffOdds
+    // Once the playoffs are on, the bracket comes first.
+    if (hasBracket(d)) item(key = "bracket") { BracketView(d, myTeam) }
     item {
         SectionTitle(
             "Playoff odds",

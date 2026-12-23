@@ -906,7 +906,10 @@ private fun WeekTable(d: Dashboard) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("${i + 1}", Modifier.width(28.dp), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = muted)
                 Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                    TeamCell(d, g.teamId, g.team, "vs ${g.opponent} ${fmt1(g.oppPoints)}")
+                    // In the playoffs, say which bracket the game was in.
+                    val tier = d.league.matchups.firstOrNull { m -> m.week == g.week && (m.homeId == g.teamId || m.awayId == g.teamId) }
+                        ?.takeIf { it.isPlayoff }?.let { if (it.inWinnersBracket) " · Playoffs" else " · Consolation" } ?: ""
+                    TeamCell(d, g.teamId, g.team, "vs ${g.opponent} ${fmt1(g.oppPoints)}$tier")
                 }
                 Text(if (tied > 0) "$beat-$lost-$tied" else "$beat-$lost", Modifier.width(64.dp), textAlign = TextAlign.End,
                     style = MaterialTheme.typography.bodySmall, color = muted)

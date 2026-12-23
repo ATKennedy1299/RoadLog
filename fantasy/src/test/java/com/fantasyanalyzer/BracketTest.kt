@@ -1,0 +1,61 @@
+package com.fantasyanalyzer
+
+import com.fantasyanalyzer.analysis.Brackets
+import com.fantasyanalyzer.data.League
+import com.fantasyanalyzer.data.Matchup
+import com.fantasyanalyzer.data.Team
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class BracketTest {
+    // Team id = 10 + seed, so seeds are easy to read.
+    private val teams = (1..8).associate { s -> (10 + s) to Team(10 + s, "T$s", "T$s", "", playoffSeed = if (s <= 6) s else null) }
+    private fun game(week: Int, home: Int, away: Int, hp: Double, ap: Double, winner: String, tier: String = "WINNERS_BRACKET") =
+        Matchup(week, 10 + home, 10 + away, hp, ap, winner, true, tier)
+
+    @Test
+    fun sixTeamsWithByes() {
+        val ms = listOf(
+            game(15, 4, 5, 110.0, 100.0, "HOME"), game(15, 3, 6, 90.0, 120.0, "AWAY"),
+            game(15, 7, 8, 80.0, 85.0, "AWAY", tier = "LOSERS_CONSOLATION_LADDER"),
+            game(16, 1, 4, 50.0, 40.0, "UNDECIDED"), game(16, 2, 6, 0.0, 0.0, "UNDECIDED"),
+        )
+        val league = League(1, 2026, "L", teams, ms, 16, 14, mapOf(0 to 1), playoffTeamCount = 6)
+        val seeds = Brackets.seeds(league, emptyList())
+        assertEquals(6, seeds.size) // only the playoff teams
+        val b = Brackets.build(league, seeds)!!
+        assertEquals(listOf("Quarterfinals", "Semifinals", "Championship"), b.roundNames)
+
+        val r1 = b.rounds[0]
+        assertEquals(4, r1.size)
+        assertTrue(r1[0].bye) // 1 seed's bye
+        assertEquals(11, r1[0].top.teamId)
+        assertEquals(listOf(14, 15), listOf(r1[1].top.teamId, r1[1].bottom.teamId)) // 4 v 5
+        assertTrue(r1[1].top.won)
+        assertTrue(r1[2].bye) // 2 seed
+        assertEquals(16, r1[3].bottom.teamId) // 3 v 6, the 6 seed won
+        assertTrue(r1[3].bottom.won)
+
+        val semis = b.rounds[1]
+        assertEquals(listOf(11, 14), listOf(semis[0].top.teamId, semis[0].bottom.teamId))
+        assertEquals(50.0, semis[0].top.points!!, 1e-9) // live score
+        assertEquals(listOf(12, 16), listOf(semis[1].top.teamId, semis[1].bottom.teamId))
+        assertNull(semis[1].top.points) // not started
+
+        val final = b.rounds[2].single()
+        assertNull(final.top.teamId) // still to be decided
+        assertNull(b.champion)
+    }
+
+    @Test
+    fun seedsFallBackToStandings() {
+        val noSeeds = teams.mapValues { (_, t) -> t.copy(playoffSeed = null) }
+        val league = League(1, 2026, "L", noSeeds, emptyList(), 10, 14, mapOf(0 to 1), playoffTeamCount = 4)
+        assertEquals(mapOf(13 to 1, 11 to 2, 18 to 3, 12 to 4), Brackets.seeds(league, listOf(13, 11, 18, 12, 14)))
+        val b = Brackets.build(league, Brackets.seeds(league, listOf(13, 11, 18, 12, 14)))!!
+        assertEquals(listOf("Semifinals", "Championship"), b.roundNames)
+        assertEquals(listOf(13, 12), listOf(b.rounds[0][0].top.teamId, b.rounds[0][0].bottom.teamId)) // 1 v 4
+    }
+}
