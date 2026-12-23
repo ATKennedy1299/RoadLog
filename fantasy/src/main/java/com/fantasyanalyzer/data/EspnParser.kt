@@ -92,7 +92,7 @@ object EspnParser {
             year = raw.optInt("seasonId", 0),
             name = settings.optString("name", "Fantasy League").ifBlank { "Fantasy League" },
             teams = teams,
-            matchups = settled,
+            matchups = withBracketTiers(settled, teams, sched.optInt("playoffTeamCount", 4)),
             currentWeek = current,
             regularSeasonWeeks = regWeeks,
             lineupSlotCounts = slotCounts,
@@ -105,6 +105,35 @@ object EspnParser {
                 if (a.optBoolean("isUsingAcquisitionBudget", false)) a.optInt("acquisitionBudget", 100) else null
             },
         )
+    }
+
+    /**
+     * Some leagues get no playoffTierType from ESPN (every game says NONE). Work the bracket out
+     * instead: the seeded teams start alive, each week a playoff game between two teams still alive
+     * is a bracket game (a lone alive team is on a bye), its loser drops out, and every other playoff
+     * game is consolation. Leagues where ESPN does send tiers are left as they are.
+     */
+    private fun withBracketTiers(matchups: List<Matchup>, teams: Map<Int, Team>, spots: Int): List<Matchup> {
+        val playoff = matchups.filter { it.isPlayoff }
+        if (playoff.isEmpty() || playoff.any { it.tier != "NONE" }) return matchups
+        val alive = teams.values.filter { (it.playoffSeed ?: 0) in 1..spots }.map { it.id }.toMutableSet()
+        if (alive.isEmpty()) return matchups
+        val tiers = mutableMapOf<Matchup, String>()
+        for (week in playoff.map { it.week }.distinct().sorted()) {
+            val games = playoff.filter { it.week == week }
+            for (m in games) {
+                val inBracket = m.homeId in alive && (m.awayId == null || m.awayId in alive)
+                tiers[m] = if (inBracket) "WINNERS_BRACKET" else "CONSOLATION"
+            }
+            // Losers of this week's bracket games are out.
+            games.filter { tiers[it] == "WINNERS_BRACKET" && it.awayId != null && it.complete }.forEach { m ->
+                when (m.winner) {
+                    "HOME" -> alive.remove(m.awayId)
+                    "AWAY" -> alive.remove(m.homeId)
+                }
+            }
+        }
+        return matchups.map { m -> tiers[m]?.let { m.copy(tier = it) } ?: m }
     }
 
     /** Returns team id -> roster for one week. */
