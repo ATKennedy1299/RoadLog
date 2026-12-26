@@ -51,6 +51,43 @@ class TeamStatsTest {
     }
 
     @Test
+    fun breakdowns() {
+        val bench = TeamStats.benchPoints(box).getValue(1)
+        assertEquals(30.0, bench.getValue("TOTAL"), 1e-9)
+        assertEquals(15.0, bench.getValue("PER WK"), 1e-9) // over both weeks
+        assertEquals(30.0, bench.getValue("BEST"), 1e-9)
+
+        // QB A drafted by team 1; WR A drafted by someone else, so added.
+        val split = TeamStats.draftedVsAdded(box, mapOf(1L to 1, 2L to 2)).getValue(1)
+        assertEquals(45.0, split.getValue("DRAFTED"), 1e-9)
+        assertEquals(24.0, split.getValue("ADDED"), 1e-9)
+        assertEquals(100 * 24.0 / 69.0, split.getValue("ADDED %"), 1e-9)
+
+        val spread = TeamStats.consistencyByPosition(box).getValue(1)
+        assertEquals(2.5, spread.getValue("QB"), 1e-9) // 20 and 25
+        assertEquals(2.0, spread.getValue("WR"), 1e-9) // 10 and 14
+        assertNull(TeamStats.consistencyByPosition(box).getValue(2)["QB"]) // one game isn't a spread
+
+        val teams = mapOf(1 to Team(1, "A", "A", ""), 2 to Team(2, "B", "B", ""))
+        val league = League(1, 2026, "L", teams, listOf(Matchup(1, 1, 2, 30.0, 15.0, "HOME", false)), 2, 14, mapOf(0 to 1))
+        val against = TeamStats.pointsAgainstByPosition(box, league)
+        assertEquals(15.0, against.getValue(1).getValue("QB"), 1e-9)
+        assertEquals(20.0, against.getValue(2).getValue("QB"), 1e-9)
+        assertEquals(10.0, against.getValue(2).getValue("WR"), 1e-9) // starters only: the benched RB doesn't count
+        assertNull(against.getValue(2)["RB"])
+    }
+
+    @Test
+    fun parsesDraft() {
+        val raw = org.json.JSONObject(
+            """{"draftDetail": {"drafted": true, "picks": [
+              {"playerId": 4362628, "teamId": 3, "roundId": 1, "roundPickNumber": 2},
+              {"playerId": 0, "teamId": 4, "roundId": 1, "roundPickNumber": 3}]}}"""
+        )
+        assertEquals(mapOf(4362628L to 3), com.fantasyanalyzer.data.EspnParser.parseDraft(raw))
+    }
+
+    @Test
     fun streaks() {
         fun g(w: Int, pts: Double) = TeamGame(w, 1, "A", pts, 2, "B", 100.0)
         val s = TeamStats.streaks(listOf(g(1, 110.0), g(2, 120.0), g(3, 130.0), g(4, 90.0), g(5, 80.0)))

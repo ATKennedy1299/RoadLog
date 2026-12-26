@@ -136,6 +136,12 @@ object EspnParser {
         return matchups.map { m -> tiers[m]?.let { m.copy(tier = it) } ?: m }
     }
 
+    /** Player id -> the team that drafted him, from an `mDraftDetail` response. */
+    fun parseDraft(raw: JSONObject): Map<Long, Int> =
+        raw.optJSONObject("draftDetail")?.optJSONArray("picks").objects()
+            .filter { it.optLong("playerId", 0) > 0 && it.optInt("teamId", 0) > 0 }
+            .associate { it.optLong("playerId") to it.optInt("teamId") }
+
     /** Returns team id -> roster for one week. */
     fun parseBoxScores(raw: JSONObject, scoringPeriod: Int): Map<Int, List<RosterEntry>> {
         val season = raw.optInt("seasonId", 0).takeIf { it > 0 }

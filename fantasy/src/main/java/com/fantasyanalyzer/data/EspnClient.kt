@@ -217,6 +217,9 @@ class EspnClient(
     /** The league's pending transactions (waiver claims waiting to process). Not cached. */
     fun pendingTransactions(): JSONObject = get(listOf("view" to "mPendingTransactions"))
 
+    /** The league's draft results. Done once a season, so reused for a day. */
+    fun draft(): JSONObject = cached("draft", reuseFor = ONE_DAY) { get(listOf("view" to "mDraftDetail")) }
+
     /** NFL teams with their bye weeks and kickoffs. Public; refreshed daily (games get flexed). */
     fun proTeams(): JSONObject = cached("pro", reuseFor = ONE_DAY) {
         val resp = request("$baseUrl/seasons/$year?view=proTeamSchedules_wl", null, emptyMap(), userAgent)
@@ -300,9 +303,11 @@ class EspnClient(
         val pro = optional(emptyMap()) { EspnParser.parseProTeams(proTeams()) }
         val ratings = optional(emptyMap()) { EspnParser.parseRatings(positionalRatings(league.currentScoringPeriod)) }
         val outlook = outlook(league, pro, ratings, onProgress)
+        val draft = optional(emptyMap()) { EspnParser.parseDraft(draft()) }
         return LeagueData(
             league, box, outlook?.first, pro, ratings, outlook?.second.orEmpty(),
             fetchedAt = if (offline) cache?.savedAt("league") ?: 0L else System.currentTimeMillis(),
+            draft = draft,
         )
     }
 

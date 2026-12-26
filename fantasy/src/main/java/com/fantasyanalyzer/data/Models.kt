@@ -281,6 +281,8 @@ data class LeagueData(
     val scoreboard: Map<String, NflGame> = emptyMap(),
     /** When this data came from ESPN (epoch ms). */
     val fetchedAt: Long = 0,
+    /** Player id -> the team that drafted him; empty if the draft couldn't be loaded. */
+    val draft: Map<Long, Int> = emptyMap(),
 )
 
 /** Fills in each player's live game from the scoreboard. */

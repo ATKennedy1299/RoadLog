@@ -111,7 +111,7 @@ import java.util.Locale
 private enum class Section(val label: String) { MATCHUP("Matchup"), MY_TEAM("My Team"), PLAYERS("Players"), LEAGUE("League") }
 
 private val PLAYER_TABS = listOf("Waivers", "Leaders")
-private val LEAGUE_TABS = listOf("Standings", "Playoffs", "Power", "Luck", "Lineups", "Scoring", "Head-to-Head", "Records")
+private val LEAGUE_TABS = listOf("Standings", "Playoffs", "Power", "Luck", "Lineups", "Scoring", "Breakdowns", "Head-to-Head", "Records")
 
 @Composable
 fun DashboardScreen(
@@ -342,6 +342,7 @@ private fun Tabs(
                         "Luck" -> luckTab(d, myTeam)
                         "Lineups" -> lineupsTab(d)
                         "Scoring" -> scoringTab(d)
+                        "Breakdowns" -> breakdownsTab(d, myTeam)
                         "Head-to-Head" -> headToHeadTab(d)
                         else -> recordsTab(d)
                     }
